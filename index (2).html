@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<title>تصويت أفضل فريق</title>
+</head>
+<body>
+<div class="wrap">
+  <h1>🏆 أفضل فريق 🏆</h1>
+  <p class="sub">قيّم كل فريق من ١ إلى ٥ نقاط</p>
+  <div id="app"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const TEAMS=[
+  {id:'a',name:'فريق آيات وندى',emoji:'🦋',c:'#FF3D8B',c2:'#FFE0EE'},
+  {id:'b',name:'فريق موسى ونشيبة',emoji:'🚀',c:'#6C3BF5',c2:'#E8DEFF'},
+  {id:'c',name:'فريق آيداء وسجود',emoji:'🦄',c:'#14C98F',c2:'#D5F8EC'},
+  {id:'d',name:'فريق يوسف',emoji:'🦁',c:'#FF8A00',c2:'#FFE8C7'}
+];
+const $=s=>document.querySelector(s);
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let voter=ls.get('voterId');
+if(!voter){voter=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g,'');ls.set('voterId',voter)}
+let cur={};try{cur=JSON.parse(ls.get('ratings')||'{}')}catch(e){}
+let sent=ls.get('sent')==='1',open=true,busy=false;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
+function render(){
+  const app=$('#app');
+  if(sent){
+    app.innerHTML='<div class="thanks"><div class="e">🎉</div><h2>تم تسجيل صوتك، شكرًا!</h2><p class="hint">ستعلن المعلمة النتيجة قريبًا</p>'+(open?'<button class="go" onclick="edit()">✏️ تعديل صوتي</button>':'')+'</div>';return;
+  }
+  if(!open){app.innerHTML='<div class="empty">🔒<br>أُغلق التصويت.<br>ستعلن المعلمة النتيجة قريبًا.</div>';return}
+  const done=TEAMS.every(t=>cur[t.id]);
+  app.innerHTML=TEAMS.map(t=>'<div class="team '+(cur[t.id]?'done':'')+'" style="--c:'+t.c+';--c2:'+t.c2+'"><div class="badge">'+t.emoji+'</div><div class="info"><div class="name">'+t.name+'</div><div class="stars">'+[1,2,3,4,5].map(k=>'<button class="'+(cur[t.id]===k?'on':'')+'" aria-label="'+k+' نقاط" onclick="rate(\''+t.id+'\','+k+')">'+k+'</button>').join('')+'</div></div></div>').join('')+
+  '<button class="go" '+(done&&!busy?'':'disabled')+' onclick="send()">'+(busy?'جاري الإرسال…':'✅ إرسال صوتي')+'</button><p class="hint" style="text-align:center">'+(done?'جاهز! اضغط للإرسال':'قيّم كل الفرق لتتمكن من الإرسال')+'</p>';
+}
+function rate(id,n){cur[id]=n;ls.set('ratings',JSON.stringify(cur));render()}
+function edit(){sent=false;ls.set('sent','0');render()}
+async function send(){
+  busy=true;render();
+  try{
+    const r=await fetch('/api/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({voter,ratings:cur})});
+    if(r.status===403){open=false;busy=false;render();return}
+    if(!r.ok)throw 0;
+    sent=true;ls.set('sent','1');
+  }catch(e){toast('تعذّر الإرسال، حاول مرة أخرى')}
+  busy=false;render();scrollTo({top:0});
+}
+render();
+fetch('/api/status').then(r=>r.json()).then(s=>{open=s.open;render()}).catch(()=>{});
+</script>
+</body>
+</html>

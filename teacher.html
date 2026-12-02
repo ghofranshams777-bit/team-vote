@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<title>لوحة المعلمة</title>
+<meta name="robots" content="noindex">
+</head>
+<body>
+<div class="wrap">
+  <h1>🏆 لوحة المعلمة 🏆</h1>
+  <p class="sub">النتائج تصلك هنا مباشرة</p>
+  <div id="app"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const TEAMS=[
+  {id:'a',name:'فريق آيات وندى',emoji:'🦋',c:'#FF3D8B',c2:'#FFE0EE'},
+  {id:'b',name:'فريق موسى ونشيبة',emoji:'🚀',c:'#6C3BF5',c2:'#E8DEFF'},
+  {id:'c',name:'فريق آيداء وسجود',emoji:'🦄',c:'#14C98F',c2:'#D5F8EC'},
+  {id:'d',name:'فريق يوسف',emoji:'🦁',c:'#FF8A00',c2:'#FFE8C7'}
+];
+const $=s=>document.querySelector(s);
+const AR=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+let pin='';try{pin=sessionStorage.getItem('pin')||''}catch(e){}
+let data=null,timer=null,showRes=false,armed=false,err='';
+async function call(action){
+  const r=await fetch('/api/admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin,action})});
+  if(r.status===401){logout();err='الرمز غير صحيح';render();throw 0}
+  if(r.status===500){err='لم يتم ضبط TEACHER_PIN في Netlify بعد';render();throw 0}
+  if(!r.ok)throw 1;return r.json();
+}
+function logout(){pin='';try{sessionStorage.removeItem('pin')}catch(e){}clearInterval(timer);data=null;showRes=false}
+async function login(){
+  pin=$('#pin').value.trim();if(!pin)return;err='';
+  try{data=await call('results');try{sessionStorage.setItem('pin',pin)}catch(e){}start();render()}catch(e){if(!err)err='تعذّر الاتصال';render()}
+}
+function start(){clearInterval(timer);timer=setInterval(async()=>{if(showRes)return;try{data=await call('results');render()}catch(e){}},3000)}
+function render(){
+  const app=$('#app');
+  if(!data){
+    app.innerHTML='<input class="pin" id="pin" type="password" inputmode="numeric" placeholder="الرمز السري" onkeydown="if(event.key===\'Enter\')login()"><div class="err">'+err+'</div><button class="go" onclick="login()">🔓 دخول</button>';return;
+  }
+  if(showRes){return}
+  app.innerHTML='<div class="counter">عدد المصوّتين</div><div class="big">'+AR(data.count)+'</div><div class="bigtrophy">🏆</div>'+
+  '<div class="status '+(data.open?'ok':'')+'" id="st">'+(data.open?'🟢 التصويت مفتوح':'🔒 التصويت مغلق')+'</div>'+
+  '<button class="go alt" '+(data.count?'':'disabled')+' onclick="reveal()">🥁 اكشف الفريق الفائز!</button>'+
+  '<div class="row2"><button class="go" onclick="toggle()">'+(data.open?'🔒 أغلق التصويت':'🔓 افتح التصويت')+'</button></div>'+
+  '<button class="reset" id="rs" onclick="reset()">🔄 بدء تصويت جديد (مسح الأصوات)</button>';
+}
+async function toggle(){try{await call(data.open?'close':'open');data=await call('results');render()}catch(e){}}
+async function reset(){
+  const b=$('#rs');
+  if(!armed){armed=true;b.textContent='⚠️ اضغط مرة أخرى لمسح كل الأصوات';setTimeout(()=>{armed=false;const x=$('#rs');if(x)x.textContent='🔄 بدء تصويت جديد (مسح الأصوات)'},3000);return}
+  armed=false;try{await call('reset');showRes=false;data=await call('results');render()}catch(e){}
+}
+async function reveal(){
+  try{data=await call('results')}catch(e){return}
+  showRes=true;
+  const r=TEAMS.map(t=>({...t,total:data.totals[t.id]||0,avg:data.count?(data.totals[t.id]||0)/data.count:0})).sort((x,y)=>y.total-x.total||y.avg-x.avg);
+  const max=Math.max(...r.map(x=>x.total),1),medals=['🏆','🥈','🥉'];
+  $('#app').innerHTML='<div class="counter">عدد المصوّتين: <b>'+AR(data.count)+'</b></div>'+r.map((t,i)=>'<div class="rank '+(i===0?'first':'')+'" data-i="'+i+'" style="--c:'+t.c+';--c2:'+t.c2+'"><div class="medal">'+(medals[i]||'🎖️')+'</div><div class="badge">'+t.emoji+'</div><div style="flex:1;min-width:0"><div class="rname">'+AR(i+1)+'. '+t.name+'</div><div class="bar"><i data-w="'+t.total/max*100+'"></i></div><div class="avg">المعدل: '+AR(t.avg.toFixed(1))+' من ٥</div></div><div class="pts"><b>'+AR(t.total)+'</b><small>نقطة</small></div></div>').join('')+
+  '<button class="reset" onclick="back()">⬅️ رجوع</button>';
+  [...document.querySelectorAll('.rank')].reverse().forEach((el,k)=>setTimeout(()=>{el.classList.add('in');const b=el.querySelector('.bar i');b.style.width=b.dataset.w+'%';if(el.dataset.i==='0')confetti()},300+k*900));
+}
+async function back(){showRes=false;try{data=await call('results')}catch(e){}render()}
+function confetti(){
+  const e=['🎉','🎊','⭐','🏆','✨','🥳'];
+  for(let i=0;i<40;i++){const s=document.createElement('span');s.className='fall';s.textContent=e[i%e.length];s.style.left=Math.random()*100+'vw';s.style.animationDuration=(2.5+Math.random()*2.5)+'s';s.style.animationDelay=(Math.random()*0.8)+'s';document.body.appendChild(s);setTimeout(()=>s.remove(),6500)}
+}
+(async()=>{if(pin){try{data=await call('results');start()}catch(e){logout()}}render()})();
+</script>
+</body>
+</html>
